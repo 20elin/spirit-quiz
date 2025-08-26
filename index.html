@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>心靈精靈測驗 · 自然系</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 轉存結果為圖片 -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <meta name="description" content="日常情境 × 隱藏依附傾向的小測驗，找出你的自然系心靈精靈。">
+  <style>
+    .fade-enter { opacity: 0; transform: translateY(6px); }
+    .fade-enter-active { opacity: 1; transform: translateY(0); transition: all .24s ease; }
+    * { -webkit-tap-highlight-color: transparent; }
+    @media (prefers-reduced-motion: reduce) {
+      .fade-enter-active { transition: none !important; }
+      #scrim { transition: none !important; }
+    }
+  </style>
+</head>
+
+<body class="bg-gradient-to-b from-slate-900 to-slate-800 text-slate-800">
+  <main class="min-h-dvh flex items-center justify-center p-4">
+    <div id="app" class="w-full max-w-xl">
+      <div id="card" class="rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+        <!-- Header -->
+        <header class="px-5 sm:px-7 py-4 border-b border-slate-100 bg-white/60 backdrop-blur">
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight">心靈精靈測驗</h1>
+        </header>
+
+        <!-- 進度條（題目時顯示） -->
+        <div id="progressWrap" class="px-5 sm:px-7 pt-4 hidden">
+          <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+            <div id="progressBar" class="h-2 bg-indigo-500 rounded-full transition-all duration-300" style="width:0%"></div>
+          </div>
+          <div class="mt-2 flex justify-between text-xs sm:text-sm text-slate-500">
+            <div>
+              <span id="progressLabel">第 1 / 14 題</span>
+              <span class="mx-1">·</span>
+              <span id="progressRemain">剩餘 13 題</span>
+            </div>
+            <span id="progressQ" class="hidden"></span>
+          </div>
+        </div>
+
+        <!-- 內容區 -->
+        <section id="screen" class="p-7 sm:p-7"></section>
+
+        <!-- 底部操作列（作答時顯示） -->
+        <footer id="footerNav" class="px-5 sm:px-7 pb-5 sm:pb-7 hidden">
+          <div class="flex gap-3 justify-between">
+            <button id="btnPrev" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">← 上一題</button>
+            <button id="btnNext" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 disabled:bg-indigo-300 disabled:cursor-not-allowed">下一步 →</button>
+          </div>
+        </footer>
+      </div>
+      <p class="text-center text-xs text-slate-300 mt-4">© 心靈精靈測驗 · ver1-test</p>
+    </div>
+  </main>
+
+  <!-- 柔和過場用的全畫面 scrim -->
+  <div id="scrim" class="fixed inset-0 pointer-events-none opacity-0 transition-opacity duration-500 hidden"></div>
+
+  <script>
+    /* ===== 背景切換（整個畫面）===== */
+    function setBackground(mode) {
+      const b = document.body;
+      b.classList.add('bg-gradient-to-b');
+      if (mode === 'dark') {
+        b.classList.remove('from-slate-50','to-white');
+        b.classList.add('from-slate-900','to-slate-800');
+      } else {
+        b.classList.remove('from-slate-900','to-slate-800');
+        b.classList.add('from-slate-50','to-white');
+      }
+    }
+
+    /* 卡片底色切換（首頁深色漸層，其餘白底） */
+    function setCardTheme(mode) {
+      const card = document.getElementById('card');
+      card.classList.remove('bg-white','bg-gradient-to-b','from-[#323555]','to-[#191C3B]');
+      if (mode === 'dark') {
+        card.classList.add('bg-gradient-to-b','from-[#323555]','to-[#191C3B]');
+      } else {
+        card.classList.add('bg-white');
+      }
+    }
+
+    /* ✅ 柔和主題切換：用 scrim 先蓋住再淡出，避免刺眼 */
+    function softThemeSwitch(toMode, next) {
+      const scrim = document.getElementById('scrim');
+      scrim.classList.remove('bg-black','bg-white','hidden');
+      scrim.classList.add(toMode === 'light' ? 'bg-black' : 'bg-white');
+      scrim.style.opacity = '0';
+
+      requestAnimationFrame(() => {
+        scrim.style.opacity = toMode === 'light' ? '0.6' : '0.4';
+        setTimeout(() => {
+          setBackground(toMode);
+          setCardTheme(toMode);
+          if (typeof next === 'function') next();
+          requestAnimationFrame(() => {
+            scrim.style.opacity = '0';
+            setTimeout(() => scrim.classList.add('hidden'), 520);
+          });
+        }, 180);
+      });
+    }
+
+    // ====== 題庫（14 題；含 3 題「陰影指標」）======
+    const QUESTIONS = [
+      { id:1, q:"假日一整天沒有人約，你會怎麼安排？",
+        options:[
+          { text:"立刻找朋友出門，不想一個人待著", type:"anxious" },
+          { text:"自己出門走走、喝咖啡、晃晃", type:"secure" },
+          { text:"覺得一個人最好，留在家裡放鬆", type:"avoidant" }
+        ]},
+      { id:2, q:"當你傳了訊息，對方久久沒有回覆，你通常會：",
+        options:[
+          { text:"開始緊張，甚至覺得是不是我做錯什麼", type:"anxious" },
+          { text:"想說他可能在忙，沒關係", type:"secure" },
+          { text:"直接轉去做自己的事，不太在意", type:"avoidant" }
+        ]},
+      { id:3, q:"聚會時大家在看菜單，你會：",
+        options:[
+          { text:"跟朋友點一樣的，比較安心", type:"anxious" },
+          { text:"點自己最熟悉、最喜歡的菜", type:"secure" },
+          { text:"嘗試新菜色，想要不一樣的體驗", type:"avoidant" }
+        ]},
+      { id:4, q:"如果有人臨時取消你期待的約會/聚會，你會：",
+        options:[
+          { text:"很失落，甚至覺得自己被冷落", type:"anxious" },
+          { text:"雖然失望，但能理解，自己再安排點別的事", type:"secure" },
+          { text:"其實鬆了一口氣，覺得不用勉強也好", type:"avoidant" }
+        ]},
+      { id:5, q:"旅行時，如果是跟幾個朋友一起行動，你偏好：",
+        options:[
+          { text:"一直黏在一起，不想被冷落", type:"anxious" },
+          { text:"大部分一起，但有些時候想自由活動", type:"secure" },
+          { text:"到當地後大家分開玩，時間到再集合", type:"avoidant" }
+        ]},
+      { id:6, q:"你最喜歡哪種類型的旅行？",
+        options:[
+          { text:"行程排滿滿，想多看一些地方", type:"anxious" },
+          { text:"跟著旅行團或他人行程就好，很隨和", type:"secure" },
+          { text:"在一個地方待很久，慢慢觀察、甚至發呆", type:"avoidant" }
+        ]},
+      { id:7, q:"當你和對方有衝突時，你傾向：",
+        options:[
+          { text:"馬上追著解決，不喜歡冷戰", type:"anxious" },
+          { text:"等大家冷靜下來再談", type:"secure" },
+          { text:"乾脆不談，自己走開", type:"avoidant" }
+        ]},
+      { id:8, q:"朋友或重要的人突然變得冷淡，你會怎麼想？",
+        options:[
+          { text:"馬上懷疑是不是自己有問題", type:"anxious" },
+          { text:"他大概有心事，過陣子會好", type:"secure" },
+          { text:"好啊，那我也保持距離", type:"avoidant" }
+        ]},
+      { id:9, q:"心情不好時，你最希望對方怎麼做？",
+        options:[
+          { text:"馬上來陪我、安慰我", type:"anxious" },
+          { text:"先給我一點空間，之後再來關心", type:"secure" },
+          { text:"不需要特別理我，我自己能處理", type:"avoidant" }
+        ]},
+      { id:10, q:"在人際或合作中，你最不喜歡的是：",
+        options:[
+          { text:"被忽略、沒人理會", type:"anxious" },
+          { text:"氣氛僵硬，大家都不溝通", type:"secure" },
+          { text:"被過度控制、失去自由", type:"avoidant" }
+        ]},
+      { id:11, q:"如果你正在分享心事，但對方反應很少，你會：",
+        options:[
+          { text:"覺得受傷，好像不被重視", type:"anxious" },
+          { text:"理解不是每個人都擅長回應", type:"secure" },
+          { text:"之後就少說一點", type:"avoidant" }
+        ]},
+      // 陰影指標
+      { id:12, q:"當你在意的人和其他人走得很近時，你會：",
+        options:[
+          { text:"想限制他與對方往來，避免出事", type:"anxious", shadow:true },
+          { text:"開誠布公談談界線與感受", type:"secure" },
+          { text:"表面沒事，但之後會默默疏遠對方", type:"avoidant", shadow:true }
+        ]},
+      { id:13, q:"吵架後的你比較可能：",
+        options:[
+          { text:"連環訊息/電話直到對方回應", type:"anxious", shadow:true },
+          { text:"約定時間再溝通，先冷靜一下", type:"secure" },
+          { text:"直接失聯讓對方著急，想出現再出現", type:"avoidant", shadow:true }
+        ]},
+      { id:14, q:"如果對方希望保有手機/社群的隱私，你會：",
+        options:[
+          { text:"覺得情侶就該互看，沒有不能給看", type:"anxious", shadow:true },
+          { text:"尊重隱私，必要時一起討論使用原則", type:"secure" },
+          { text:"我也不給看，彼此世界互不干涉", type:"avoidant", shadow:true }
+        ]}
+    ];
+
+    // ====== 自然系精靈（含混合）======
+    const SPIRITS = {
+      anxious:{ key:"anxious", name:"烈火精靈", emoji:"🔥", tone:"熱情 · 敏銳 · 回應快",
+        desc:"像篝火般把人聚攏、照亮現場；在意時也會放大細節。當你學會替熱度留些空氣，能量會燃得更久。",
+        partners:["secure","anxious"], conflicts:["avoidant"] },
+      secure:{ key:"secure", name:"微風精靈", emoji:"🌬️", tone:"穩定 · 溫柔 · 靈活",
+        desc:"如清晨微風，能調和氣氛、讓關係呼吸。靠近時溫柔，拉開時仍然信任；你的節奏讓人安心。",
+        partners:["anxious","avoidant","secure"], conflicts:[] },
+      avoidant:{ key:"avoidant", name:"月光精靈", emoji:"🌙", tone:"冷靜 · 留白 · 邊界清晰",
+        desc:"像夜色中的月光，安靜而獨立。你先讓心沉澱，再選擇如何靠近；願示脆弱時，世界會更靠近你一步。",
+        partners:["secure","avoidant"], conflicts:["anxious"] },
+      "anxious_secure":{ key:"anxious_secure", name:"水滴精靈", emoji:"💧", tone:"柔軟 · 關懷 · 流動",
+        desc:"感受細節、也能安撫氛圍；像涓滴融入縫隙，陪伴同時保留留白。你的靠近多半帶來滋養。",
+        partners:["secure","anxious"], conflicts:["avoidant"] },
+      "secure_avoidant":{ key:"secure_avoidant", name:"青藤精靈", emoji:"🌿", tone:"安靜 · 均衡 · 共生",
+        desc:"如攀爬的藤，既能依附也能獨立。尊重界線、又與環境共生；靠近與放手之間，你有自己的節奏。",
+        partners:["secure","avoidant"], conflicts:["anxious"] },
+      "anxious_avoidant":{ key:"anxious_avoidant", name:"雷霆精靈", emoji:"⚡", tone:"強烈 · 反差 · 轉化力",
+        desc:"既渴望靠近又容易後退，像雷光劃破雲幕。當能量找到穩定出口，便能成為推動改變的力量。",
+        partners:["secure","anxious_secure","secure_avoidant"], conflicts:[] }
+    };
+
+    // ====== 狀態 ======
+    let current = -1;
+    const answers = [];
+    const scores = { anxious:0, secure:0, avoidant:0 };
+    let shadowScore = 0;
+    const orderMap = [];
+    let currentSpirit = null; // 目前算出的精靈（結果頁存起來給存圖用）
+
+    // ====== DOM ======
+    const screen = document.getElementById('screen');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressBar = document.getElementById('progressBar');
+    const progressLabel = document.getElementById('progressLabel');
+    const progressRemain = document.getElementById('progressRemain');
+    const progressQ = document.getElementById('progressQ');
+    const footerNav = document.getElementById('footerNav');
+    const btnPrev = document.getElementById('btnPrev');
+    const btnNext = document.getElementById('btnNext');
+
+    // ====== 初始化 ======
+    renderStart();
+
+    function animateIn(el) {
+      el.classList.add('fade-enter');
+      requestAnimationFrame(() => {
+        el.classList.add('fade-enter-active');
+        el.addEventListener('transitionend', () => {
+          el.classList.remove('fade-enter','fade-enter-active');
+        }, { once:true });
+      });
+    }
+    function shuffleIndices(n){
+      const a=[...Array(n).keys()];
+      for(let i=n-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+      return a;
+    }
+    function ensureOrderFor(i){
+      if(!orderMap[i]) orderMap[i] = shuffleIndices(QUESTIONS[i].options.length);
+      return orderMap[i];
+    }
+
+    function renderStart(){
+      current = -1;
+      answers.length = 0;
+      shadowScore = 0;
+      scores.anxious = scores.secure = scores.avoidant = 0;
+      orderMap.length = 0;
+      currentSpirit = null;
+
+      setBackground('dark');
+      setCardTheme('dark');
+
+      progressWrap.classList.add('hidden');
+      footerNav.classList.add('hidden');
+
+      const total = QUESTIONS.length;
+      screen.innerHTML = `
+        <div class="space-y-7">
+          <div class="text-center">
+            <h2 class="text-xl sm:text-2xl font-semibold text-slate-50">✨ 找到你的自然系心靈精靈</h2>
+            <p class="text-slate-200 mt-1">透過 ${total} 個日常小抉擇，映出你的靠近與留白節奏。</p>
+          </div>
+          <ul class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <li class="rounded-xl border border-white/20 bg-white/10 text-slate-100 p-3">🌙 11 個日常抉擇，看見靠近與留白的節奏</li>
+            <li class="rounded-xl border border-white/20 bg-white/10 text-slate-100 p-3">🔮 你的元素化身將現身，述說性格走向</li>
+            <li class="rounded-xl border border-white/20 bg-white/10 text-slate-100 p-3">🌱 與誰同頻、與誰需要邊界，一目了然</li>
+          </ul>
+          <div class="flex justify-center">
+            <button id="btnStart" class="px-6 py-3 rounded-2xl bg-indigo-500 text-white font-semibold hover:bg-indigo-600">開始測驗</button>
+          </div>
+        </div>`;
+      animateIn(screen);
+
+      document.getElementById('btnStart').onclick = () => {
+        softThemeSwitch('light', () => { current = 0; renderQuestion(); });
+      };
+    }
+
+    function renderQuestion(){
+      const total = QUESTIONS.length;
+      const q = QUESTIONS[current];
+
+      setBackground('light');
+      setCardTheme('light');
+
+      progressWrap.classList.remove('hidden');
+      footerNav.classList.remove('hidden');
+
+      const completed = current;
+      progressBar.style.width = Math.round(completed/total*100) + "%";
+      progressLabel.textContent = `第 ${current+1} / ${total} 題`;
+      progressRemain.textContent = `剩餘 ${total-(current+1)} 題`;
+      progressQ.textContent = q.q;
+
+      const order = ensureOrderFor(current);
+      const optionsHtml = order.map(origIdx=>{
+        const op = q.options[origIdx];
+        const selected = answers[current]?.origIdx === origIdx;
+        return `<button class="optionBtn w-full text-left p-4 rounded-xl border ${selected?'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50':'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}" data-origidx="${origIdx}" aria-pressed="${selected?'true':'false'}"><div class="text-base">${op.text}</div></button>`;
+      }).join('');
+
+      screen.innerHTML = `
+        <div class="space-y-5">
+          <div>
+            <div class="text-sm text-slate-500">問題 ${current+1}</div>
+            <h2 class="text-lg sm:text-xl font-semibold mt-1">${q.q}</h2>
+          </div>
+          <div class="space-y-3">${optionsHtml}</div>
+        </div>`;
+      animateIn(screen);
+
+      screen.querySelectorAll('.optionBtn').forEach(btn=>{
+        btn.onclick = ()=>{
+          const origIdx = parseInt(btn.dataset.origidx,10);
+          const op = q.options[origIdx];
+          answers[current] = { type:op.type, shadow:!!op.shadow, origIdx };
+          screen.querySelectorAll('.optionBtn').forEach(b=>{
+            b.classList.remove('border-indigo-500','ring-2','ring-indigo-200','bg-indigo-50');
+            b.setAttribute('aria-pressed','false'); b.classList.add('border-slate-200');
+          });
+          btn.classList.add('border-indigo-500','ring-2','ring-indigo-200','bg-indigo-50');
+          btn.setAttribute('aria-pressed','true');
+          btnNext.disabled = false;
+        };
+      });
+
+      btnPrev.disabled = current===0;
+      btnNext.textContent = current===total-1 ? "看結果 →" : "下一步 →";
+      btnNext.disabled = !answers[current];
+
+      btnPrev.onclick = ()=>{ if(current>0){ current--; renderQuestion(); } };
+      btnNext.onclick = ()=>{
+        if(!answers[current]) return;
+        if(current<total-1){ current++; renderQuestion(); }
+        else { calcResult(); renderResult(); }
+      };
+    }
+
+    function calcResult(){
+      scores.anxious = scores.secure = scores.avoidant = 0;
+      shadowScore = 0;
+      answers.forEach(a=>{ scores[a.type]++; if(a.shadow) shadowScore++; });
+    }
+
+    function resolveSpiritKey(){
+      const ordered = Object.entries(scores).sort((a,b)=>b[1]-a[1]);
+      const top = ordered[0][1];
+      const tops = ordered.filter(([_,v])=>v===top).map(([k])=>k);
+      if(tops.length===1) return tops[0];
+      if(tops.length===2){
+        const s=new Set(tops);
+        if(s.has("anxious")&&s.has("secure")) return "anxious_secure";
+        if(s.has("secure")&&s.has("avoidant")) return "secure_avoidant";
+        if(s.has("anxious")&&s.has("avoidant")) return "anxious_avoidant";
+      }
+      return "secure";
+    }
+
+    function traitLabel(n){ if(n>=6) return "強烈"; if(n>=3) return "中等"; return "微弱"; }
+    function shadowLabel(n){
+      if(n>=4) return {label:"高", color:"bg-amber-100 border-amber-300 text-amber-900"};
+      if(n>=2) return {label:"中", color:"bg-yellow-50 border-yellow-200 text-yellow-900"};
+      return {label:"低", color:"bg-emerald-50 border-emerald-200 text-emerald-800"};
+    }
+    function shadowAdvice(n){
+      if(n>=4) return "最近情緒起伏或控制感需求偏高，建議練習暫停與界線對話，也可以和信任的人討論感受。若互動讓你不舒服，尋求專業協助是成熟的選擇。";
+      if(n>=2) return "偶爾會想更快掌握局面，留意自己在壓力下是否更用力。把專注放回自己的狀態並清楚說明需求，常能讓關係更順。";
+      return "你的陰影指標偏低，保持覺察與溝通的習慣，能讓彼此更自在。";
+    }
+
+    async function saveResultImage(){
+      const area = document.getElementById('resultArea');
+      if(!area) return toast("找不到結果區塊");
+      // 確保過場遮罩不影響截圖
+      const scrim = document.getElementById('scrim'); scrim.classList.add('hidden');
+
+      const scale = Math.max(2, (window.devicePixelRatio || 1)); // 高解析度
+      const canvas = await html2canvas(area, {
+        backgroundColor: '#ffffff',
+        scale,
+        useCORS: true
+      });
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      const name = currentSpirit ? currentSpirit.name.replace(/[^\u4e00-\u9fa5\w]/g,'') : '結果';
+      a.download = `心靈精靈_${name}.png`;
+      a.href = url;
+      a.click();
+    }
+
+    function renderResult(){
+      setBackground('light');
+      setCardTheme('light');
+
+      progressWrap.classList.add('hidden');
+      footerNav.classList.add('hidden');
+
+      const me = SPIRITS[resolveSpiritKey()];
+      currentSpirit = me; // 存給存圖命名
+
+      const partnerChips = (me.partners||[]).map(k=>{
+        const s = SPIRITS[k];
+        return `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">${s.emoji} ${s.name}</span>`;
+      }).join(' ');
+
+      const conflictChips = (me.conflicts||[]).length
+        ? me.conflicts.map(k=>{
+            const s = SPIRITS[k];
+            return `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">${s.emoji} ${s.name}</span>`;
+          }).join(' ')
+        : `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-50 text-slate-600 border border-slate-200">幾乎都能協調</span>`;
+
+      const stats = [
+        { label:"烈火精靈特質", emoji:"🔥", value:scores.anxious },
+        { label:"微風精靈特質", emoji:"🌬️", value:scores.secure },
+        { label:"月光精靈特質", emoji:"🌙", value:scores.avoidant }
+      ].map(s=>`
+        <div class="p-3 rounded-xl border border-slate-200 bg-white text-center">
+          <div class="text-sm text-slate-500">${s.emoji} ${s.label}</div>
+          <div class="mt-1 text-lg font-semibold">${s.value} 題 · <span class="text-slate-600">${traitLabel(s.value)}</span></div>
+        </div>`).join('');
+
+      const sh = shadowLabel(shadowScore);
+      const shareText =
+        `【心靈精靈測驗】\n我的精靈是：${me.emoji} ${me.name}（${me.tone}）\n` +
+        `我的氣場敘事：${me.desc}\n` +
+        `相性夥伴：${(me.partners||[]).map(k=>SPIRITS[k].name).join("、")||"—"}\n` +
+        `可能處不來：${(me.conflicts||[]).map(k=>SPIRITS[k].name).join("、")||"—"}\n` +
+        `陰影指標：${sh.label}`;
+
+      screen.innerHTML = `
+        <!-- ✅ 這塊會被存成圖片：id="resultArea" -->
+        <div id="resultArea" class="space-y-6">
+          <div class="text-center">
+            <div class="text-6xl mb-2">${me.emoji}</div>
+            <h2 class="text-2xl font-bold tracking-tight">${me.name}</h2>
+            <p class="text-slate-500">${me.tone}</p>
+          </div>
+
+          <div class="rounded-2xl border border-slate-200 p-4 sm:p-5 bg-slate-50/60">
+            <h3 class="font-semibold mb-2">你的氣場敘事</h3>
+            <p class="text-slate-700 leading-relaxed">${me.desc}</p>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-4">
+            <div class="rounded-2xl border border-emerald-200 p-4 bg-emerald-50/60">
+              <h3 class="font-semibold mb-2">可以成為夥伴的精靈</h3>
+              <div class="flex flex-wrap gap-2">${partnerChips}</div>
+            </div>
+            <div class="rounded-2xl border border-rose-200 p-4 bg-rose-50/60">
+              <h3 class="font-semibold mb-2">可能處不來的精靈</h3>
+              <div class="flex flex-wrap gap-2">${conflictChips}</div>
+            </div>
+          </div>
+
+          <div class="grid sm:grid-cols-3 gap-3">
+            ${stats}
+          </div>
+
+          <div class="rounded-2xl border ${sh.color} p-4">
+            <h3 class="font-semibold mb-1">陰影指標：${sh.label}</h3>
+            <p class="text-sm leading-relaxed">${shadowAdvice(shadowScore)}</p>
+          </div>
+        </div>
+
+        <!-- 操作列（不包含在圖片內） -->
+        <div class="flex flex-col sm:flex-row gap-3 sm:justify-between mt-6">
+          <button id="btnReplay" class="px-5 py-3 rounded-xl border border-slate-300 hover:bg-slate-50">再玩一次</button>
+          <div class="flex gap-3">
+            <button id="btnSaveImg" class="px-5 py-3 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">儲存成圖片</button>
+            <button id="btnCopy" class="px-5 py-3 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">複製結果</button>
+          </div>
+        </div>`;
+      animateIn(screen);
+
+      document.getElementById('btnReplay').onclick = () => softThemeSwitch('dark', renderStart);
+      document.getElementById('btnSaveImg').onclick = saveResultImage;
+      document.getElementById('btnCopy').onclick = async ()=>{
+        try{ await navigator.clipboard.writeText(shareText); toast("已複製到剪貼簿！"); }
+        catch{ toast("複製失敗，請手動選取。"); }
+      };
+    }
+
+    function toast(msg){
+      const el=document.createElement('div');
+      el.textContent=msg;
+      el.className="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 px-4 py-2 rounded-full bg-black/80 text-white text-sm";
+      document.body.appendChild(el);
+      setTimeout(()=>{ el.remove(); }, 1800);
+    }
+  </script>
+</body>
+</html>
